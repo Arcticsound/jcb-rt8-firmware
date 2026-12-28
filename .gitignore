@@ -1,0 +1,8 @@
+build/
+firmware/app/build/
+__pycache__/
+*.o
+*.elf
+*.bin
+*.fwsc
+.DS_Store

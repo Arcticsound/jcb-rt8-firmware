@@ -1,0 +1,160 @@
+# JCB RT8 simulator test 3 (0.2.0): track editor, hold-REC
+# delete, drum track by default. Run like sim.txt with this file.
+
+wait 600
+tap SEQ
+wait 60
+expect channel8 10
+expect selected 1
+
+# --- Editor: add notes with SEL, cursor steps forward ---
+tap EDIT
+wait 60
+expect page 3
+expect editor 1
+expect ed_cursor 0
+expect ed_pitch 60
+tap SEL
+wait 60
+expect notes1 1
+expect ed_cursor 24
+tap SEL
+wait 60
+spin PRESET 4
+wait 60
+expect ed_pitch 64
+tap SEL
+wait 60
+expect notes1 3
+shot editor_track1.png
+
+# --- K4 jumps to next note (wraps), ENV grabs, knobs move it ---
+spin K4 1
+wait 60
+expect ed_cursor 0
+expect ed_pitch 60
+tap ENV
+wait 60
+expect ed_grab >-1
+spin SELECT 2
+wait 60
+expect ed_cursor 48
+spin PRESET 2
+wait 60
+expect ed_pitch 62
+tap ENV
+wait 60
+expect ed_grab -1
+expect notes1 3
+expect first1 24
+# Undo the whole move, redo it.
+tap ARP
+wait 60
+expect first1 0
+tap ARP
+wait 60
+expect first1 24
+
+# --- Delete the note under the cursor, undo ---
+tap LFO
+wait 60
+expect notes1 2
+tap ARP
+wait 60
+expect notes1 3
+
+# --- Velocity and length knobs on the note under the cursor ---
+spin K1 2
+wait 60
+expect ed_vel 108
+spin K2 1
+wait 60
+expect notes1 3
+
+# --- Panel key step-entry in the editor ---
+key 7 down
+wait 120
+key 7 up
+wait 60
+expect notes1 4
+expect ed_cursor 72
+
+# --- Hold REC: early release is a normal tap, nothing deleted ---
+tap SEQ
+wait 60
+expect page 1
+press REC
+wait 300
+expect notes1 4
+expect hold_deletes 0
+release REC
+wait 60
+expect rec_on 1
+expect notes1 4
+tap REC
+wait 60
+expect rec_on 0
+
+# --- Hold REC a full second: track deleted, ARP restores ---
+press REC
+wait 600
+shot hold_progress.png
+expect notes1 4
+expect hold_deletes 0
+wait 600
+expect notes1 0
+expect hold_deletes 1
+release REC
+wait 60
+expect rec_on 0
+tap ARP
+wait 60
+expect notes1 4
+
+# --- Drum track: track 8 is DRUMS CH10 with no setup ---
+spin SELECT 7
+wait 60
+expect selected 8
+tap EDIT
+wait 60
+expect editor 1
+expect ed_pitch 36
+out
+tap SEL
+wait 60
+expect notes8 1
+expect_out USB 99 24 64
+spin PRESET 2
+wait 60
+expect ed_pitch 42
+tap SEL
+wait 60
+spin PRESET -1
+wait 60
+expect ed_pitch 38
+tap SEL
+wait 60
+spin PRESET 1
+wait 60
+tap SEL
+wait 60
+expect notes8 4
+expect drum_trigs >0
+shot editor_drums.png
+
+# --- Play it: drums are audible from the unit itself ---
+tap SEQ
+wait 60
+wav editor_drums.wav
+tap PLAY
+wait 2300
+expect playing 1
+wait 4000
+tap PLAY
+wait 300
+wavstop
+expect peak_db_max >-24
+expect drum_trigs >4
+tap GLO
+wait 60
+expect logo 1

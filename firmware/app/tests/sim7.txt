@@ -1,0 +1,153 @@
+# JCB RT8 0.5.0: sustain pedal + pitch bend + mod recording,
+# mixer volume, per-track bars (2-bar drums under a 4-bar song),
+# clear pedal/bend, save/reboot persistence.
+wait 600
+expect logo 1
+tap SEQ
+wait 60
+expect page 1
+expect tbars8 4
+expect vol1 100
+
+# --- Record track 1 with pedal, bend and mod wheel ---
+tap REC
+wait 60
+tap PLAY
+wait 2100
+expect playing 1
+expect recording 1
+midi B0 40 7F
+expect pedal_down 1
+midi 90 3C 64
+midi E0 00 60
+wait 480
+midi E0 00 40
+midi B0 40 00
+midi 80 3C 00
+midi B0 01 40
+wait 240
+expect ctrl1 5
+expect notes1 1
+tap REC
+wait 60
+expect recording 0
+
+# --- Playback sends pedal/bend/mod back out ---
+out
+wait 8200
+expect_out USB B0 40 7F
+expect_out USB E0 00 60
+expect_out USB B0 40 00
+expect_out USB B0 01 40
+tap PLAY
+wait 200
+expect playing 0
+expect sounding 0
+
+# --- Undo removes the whole take, controllers included ---
+tap ARP
+wait 60
+expect ctrl1 0
+expect notes1 0
+tap ARP
+wait 60
+expect ctrl1 5
+expect notes1 1
+
+# --- Editor shows the pedal lane ---
+tap EDIT
+wait 60
+expect editor 1
+shot editor-pedal.png
+
+# --- Mixer: EDIT again, volume down, CC7 out ---
+out
+tap EDIT
+wait 60
+expect mixer 1
+spin PRESET -5
+wait 60
+expect vol1 80
+# 0.7.1 loudness law: volume 100 = CC7 127 (as recorded), so
+# volume 80 sends CC7 102 and velocity itself stays exact -
+# the mixer gain is applied once, not twice.
+expect_out USB B0 07 66
+shot mixer.png
+
+# --- Per-track bars: track 8 drums loop in 2 bars ---
+turn SELECT 7 10
+wait 60
+expect selected 8
+spin K4 -2
+wait 60
+expect tbars8 2
+expect bars 4
+shot mixer-drums-2bar.png
+tap SEQ
+wait 60
+tap ENV
+wait 60
+expect armed8 1
+tap REC
+wait 60
+tap PLAY
+wait 2100
+expect recording 1
+midi 99 24 64
+wait 120
+midi 89 24 00
+wait 360
+midi 99 26 64
+wait 120
+midi 89 26 00
+wait 400
+expect notes8 2
+tap REC
+wait 60
+# Drums repeat every 2 bars while the song runs 4: two drum
+# loops per song loop, kick heard at least twice in 8 s.
+out
+wait 8200
+expect_out USB 99 24 64
+expect drum_trigs >4
+tap PLAY
+wait 200
+expect playing 0
+
+# --- Save, reboot: pedal/bend, volume, track bars survive ---
+tap SAVE
+wait 500
+expect save_result 0
+reboot
+wait 600
+expect logo 1
+tap SEQ
+wait 60
+expect ctrl1 5
+expect vol1 80
+expect tbars8 2
+expect notes8 2
+
+# --- Clear pedal/bend from setup, undo brings it back ---
+turn SELECT -7 10
+wait 60
+expect selected 1
+tap EDIT
+wait 60
+tap EDIT
+wait 60
+tap EDIT
+wait 60
+expect page 2
+spin SELECT 24
+wait 60
+expect setup_row 24
+spin PRESET 1
+wait 60
+expect ctrl1 0
+tap ARP
+wait 60
+expect ctrl1 5
+tap GLO
+wait 60
+expect logo 1

@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "id": "jcb-rt8",
+  "name": "JCB RT8 MIDI Recorder",
+  "author": "John",
+  "license": "MIT",
+  "tagline": "8-track MIDI loop recorder for the FM-1",
+  "description": "JCB RT8 MIDI Recorder for the M-VAVE FM-1: an 8-track MIDI loop recorder in the spirit of the Alesis MMT-8. Real-time and loop recording, quantize with undo, sustain pedal/pitch bend recording, per-track mixer and loop lengths, a track editor that fixes bad notes with one knob, a built-in 16-drum sample kit on channel 10 plus import of your own drum samples, USB host and Bluetooth MIDI sync, 8 song slots in flash plus a browser loader page.",
+  "tags": ["synth", "utility"],
+  "hardware": {
+    "models": ["FM-1"],
+    "flash": ["856014", "B36014"],
+    "features": ["bluetooth-midi", "bluetooth-midi-devices", "usb-audio-in", "usb-audio-out", "usb-midi-host", "velocity", "pressure", "screen-reader", "companion"]
+  },
+  "credits": "Built on fm1-base (MPL-2.0) and felucca-bsp (MPL-2.0)."
+}

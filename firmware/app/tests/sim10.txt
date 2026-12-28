@@ -1,0 +1,297 @@
+# JCB RT8 simulator test 10 (0.7.1): touch sensitivity.
+# John's report: live keyboard playing had touch, playback was
+# flat. Recorded velocity was always stored exactly; playback
+# scaled velocity by mixer volume AND sent CC7 volume, applying
+# the gain twice (soft notes sank, hard notes clamped at boost).
+# 0.7.1: external velocity goes out exact (soft-knee boost only
+# above volume 100), CC7 carries mixer gain once (100 = CC7 127),
+# internal drums get the scaled velocity. Editor K1 LOUDNESS
+# auditions as it changes. Old songs keep stored velocities.
+
+wait 600
+expect logo 1
+tap SEQ
+wait 60
+expect page 1
+expect vol1 100
+
+# --- Record soft vs hard: USB, TRS, panel analog, panel top ---
+tap REC
+wait 60
+tap PLAY
+wait 2100
+expect recording 1
+midi 90 3C 14
+wait 240
+midi 80 3C 00
+expect last_vel 20
+midi 90 40 78
+wait 240
+midi 80 40 00
+expect last_vel 120
+midi TRS 90 43 23
+wait 240
+midi TRS 80 43 00
+midi TRS 90 47 6E
+wait 240
+midi TRS 80 47 00
+key 7 down 25
+wait 240
+key 7 up
+key 24 down 115
+wait 240
+key 24 up
+wait 200
+expect notes1 6
+expect velmin1 20
+expect velmax1 120
+tap REC
+wait 60
+expect recording 0
+shot tracks-loudness.png
+
+# --- Playback at volume 100: exact velocities, CC7 full ---
+tap PLAY
+wait 200
+expect playing 0
+out
+tap PLAY
+wait 8100
+expect_out USB B0 07 7F
+expect_out USB 90 3C 14
+expect_out USB 90 40 78
+expect_out USB 90 43 23
+expect_out USB 90 47 6E
+expect_out USB 90 3C 19
+# top-row probe reads 115 as 113 in the simulator
+# (probe curve); the point is soft/hard stay far apart
+expect_out USB 90 4D 71
+tap PLAY
+wait 200
+expect playing 0
+
+# --- Mixer volume 50: velocity still exact, CC7 carries gain ---
+tap EDIT
+wait 60
+tap EDIT
+wait 60
+expect mixer 1
+out
+spin PRESET -12
+spin K1 -2
+wait 60
+expect vol1 50
+expect_out USB B0 07 40
+tap SEQ
+wait 60
+tap PLAY
+wait 2100
+out
+wait 8100
+expect_out USB 90 3C 14
+expect_out USB 90 40 78
+tap PLAY
+wait 200
+expect playing 0
+
+# --- Mixer volume 127: soft-knee boost, hard notes not clamped
+#     flat (20 -> 33, 120 -> 120, still far apart) ---
+tap EDIT
+wait 60
+tap EDIT
+wait 60
+expect mixer 1
+spin PRESET 20
+wait 60
+expect vol1 127
+tap SEQ
+wait 60
+tap PLAY
+wait 2100
+out
+wait 8100
+expect_out USB 90 3C 21
+expect_out USB 90 40 78
+tap PLAY
+wait 200
+expect playing 0
+
+# --- Back to 100, save, reboot: velocities survive ---
+tap EDIT
+wait 60
+tap EDIT
+wait 60
+spin PRESET -6
+spin K1 -3
+wait 60
+expect vol1 100
+tap SEQ
+wait 60
+tap SAVE
+wait 500
+expect save_result 0
+reboot
+wait 600
+tap SEQ
+wait 60
+expect notes1 6
+expect velmin1 20
+expect velmax1 120
+
+# --- Editor K1 LOUDNESS: edits stored velocity, auditions,
+#     ARP undoes and redoes ---
+tap EDIT
+wait 60
+expect editor 1
+expect ed_vel 20
+out
+spin K1 5
+wait 60
+expect ed_vel 40
+expect velmin1 25
+expect_out USB 90 3C 28
+shot editor-loudness.png
+tap ARP
+wait 60
+expect velmin1 20
+tap ARP
+wait 60
+expect velmin1 25
+tap ARP
+wait 60
+expect velmin1 20
+tap SEQ
+wait 60
+
+# --- Drums: soft vs hard on track 8, record + playback ---
+turn SELECT 7 10
+wait 60
+expect selected 8
+tap ENV
+wait 60
+expect armed8 1
+turn SELECT -7 10
+wait 60
+tap ENV
+wait 60
+expect armed1 0
+turn SELECT 7 10
+wait 60
+tap REC
+wait 60
+tap PLAY
+wait 2100
+expect recording 1
+midi 99 24 1E
+wait 240
+midi 89 24 00
+midi 99 26 73
+wait 240
+midi 89 26 00
+wait 200
+expect notes8 2
+expect velmin8 30
+expect velmax8 115
+tap REC
+wait 60
+out
+wait 8100
+expect_out USB 99 24 1E
+expect_out USB 99 26 73
+expect drum_trigs >2
+tap PLAY
+wait 200
+expect playing 0
+tap ENV
+wait 60
+expect armed8 0
+turn SELECT -7 10
+wait 60
+tap ENV
+wait 60
+expect armed1 1
+
+# --- BLE in: soft vs hard record, playback out BLE ---
+tap EDIT
+wait 60
+tap EDIT
+wait 60
+tap EDIT
+wait 60
+spin SELECT 6
+wait 60
+expect setup_row 6
+spin PRESET 1
+wait 1500
+expect ble_on 1
+ble connect
+wait 200
+expect ble_conn 1
+tap SEQ
+wait 60
+expect selected 1
+tap REC
+wait 60
+tap PLAY
+wait 2100
+midi BLE 90 48 22
+wait 240
+midi BLE 80 48 00
+midi BLE 90 4A 6A
+wait 240
+midi BLE 80 4A 00
+wait 200
+expect notes1 8
+tap REC
+wait 60
+out
+wait 8100
+expect_out BLE 90 48 22
+expect_out BLE 90 4A 6A
+tap PLAY
+wait 200
+ble disconnect
+wait 200
+
+# --- USB host/other FM-1 in: soft vs hard record + playback ---
+tap EDIT
+wait 60
+tap EDIT
+wait 60
+tap EDIT
+wait 60
+spin SELECT -1
+wait 60
+expect setup_row 5
+spin PRESET 1
+wait 100
+expect usb_host 1
+usbh plug MIRAGE-1
+wait 400
+expect usbh_state 2
+tap SEQ
+wait 60
+tap REC
+wait 60
+tap PLAY
+wait 8100
+expect playing 1
+usbh midi 90 4C 1C
+wait 240
+usbh midi 80 4C 00
+usbh midi 90 4E 70
+wait 240
+usbh midi 80 4E 00
+wait 200
+expect notes1 10
+expect velmin1 20
+expect velmax1 120
+tap REC
+wait 60
+out
+wait 8100
+expect_out USBH 90 4C 1C
+expect_out USBH 90 4E 70
+tap PLAY
+wait 200
+expect playing 0

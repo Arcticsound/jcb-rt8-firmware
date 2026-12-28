@@ -1,0 +1,292 @@
+# JCB RT8 in the fm1-base host simulator.
+# Build + run (see ../../README.md):
+#   cd <fm1-base checkout>
+#   python3 tools/build.py ../../../jcb-rt8/firmware/app --host
+#   firmware/app/build/host/jcb-rt8_host \
+#       firmware/app/tests/sim.txt /tmp/rt8sim
+#
+# Default song: slot 1, 4 bars 4/4, 120.0 BPM, INT clock,
+# count-in 1 bar, track 1 armed on channel 1.
+
+# --- Logo home page: stays until something else is selected ---
+wait 600
+expect logo 1
+shot logo.png
+wait 5000
+expect logo 1
+key 7 down
+wait 200
+key 7 up
+expect logo 1
+spin ALGO 5
+expect logo 1
+expect bpm_x10 1200
+tap SEQ
+wait 60
+expect page 1
+expect notes 0
+expect armed1 1
+expect channel1 1
+expect channel8 10
+shot tracks_empty.png
+tap GLO
+wait 60
+expect logo 1
+tap SEQ
+wait 60
+expect page 1
+
+# --- MIDI thru: TRS in goes out USB, USB in is not echoed ---
+out
+midi TRS 90 3C 64
+wait 60
+expect_out USB 90 3C 64
+expect thru_count >0
+out
+midi 90 3E 64
+wait 60
+expect_no_out USB 90 3E 64
+midi 80 3E 00
+
+# --- Live drums on channel 10 ---
+expect drum_trigs 0
+midi 99 24 64
+wait 60
+expect drum_trigs 1
+midi 99 26 64
+midi 99 2A 64
+wait 60
+expect drum_trigs 3
+wav click_drums.wav
+wait 400
+wavstop
+expect peak_db_max >-24
+
+# --- Record track 1: count-in, then MIDI + panel notes ---
+tap REC
+wait 60
+expect rec_on 1
+tap PLAY
+wait 200
+expect countin 1
+expect recording 0
+shot countin.png
+wait 1750
+expect playing 1
+expect recording 1
+midi 90 3C 64
+wait 480
+midi 80 3C 00
+midi 90 40 64
+wait 480
+midi 80 40 00
+key 7 down
+wait 480
+key 7 up
+wait 250
+expect notes1 3
+expect first1 >0
+tap REC
+wait 60
+expect recording 0
+expect playing 1
+shot tracks_recorded.png
+
+# --- Loop playback: notes and clock go out USB ---
+out
+wait 8200
+expect_out USB 90 3C 64
+expect_out USB 90 40 64
+expect clocks_out >100
+tap PLAY
+wait 200
+expect playing 0
+expect sounding 0
+
+# --- Quantize (FX) and undo/redo (ARP) ---
+expect quant_grid 3
+tap FX
+wait 60
+expect first1 0
+expect undo_valid 1
+tap ARP
+wait 60
+expect first1 >0
+tap ARP
+wait 60
+expect first1 0
+
+# --- Track flags and channel ---
+spin SELECT 1
+wait 60
+expect selected 2
+tap ENV
+tap LFO
+tap SEL
+wait 60
+expect armed2 1
+expect muted2 1
+expect solo2 1
+tap LFO
+tap SEL
+wait 60
+expect muted2 0
+expect solo2 0
+turn PRESET 8 10
+wait 60
+expect channel2 10
+turn PRESET -8 10
+wait 60
+expect channel2 2
+spin SELECT -1
+wait 60
+expect selected 1
+
+# --- Bars knob (K4), stopped only; steps 1,2,3,4,6,8,...128 ---
+spin K4 -1
+wait 60
+expect bars 3
+spin K4 1
+wait 60
+expect bars 4
+
+# --- Save, reboot, song is still there ---
+tap SAVE
+wait 500
+expect save_result 0
+expect dirty 0
+reboot
+wait 600
+expect logo 1
+tap SEQ
+wait 60
+expect notes1 3
+expect first1 0
+shot tracks_after_reboot.png
+
+# --- Slot 2: empty, step entry, back to slot 1 ---
+tap EDIT
+wait 60
+tap EDIT
+wait 60
+tap EDIT
+wait 60
+expect page 2
+expect setup_row 0
+spin PRESET 1
+wait 300
+expect slot 2
+expect notes 0
+spin SELECT 19
+wait 60
+expect setup_row 19
+spin PRESET 1
+wait 60
+tap SEQ
+wait 60
+tap REC
+wait 60
+expect rec_on 1
+key 7 down
+wait 200
+key 7 up
+wait 200
+key 11 down
+wait 200
+key 11 up
+wait 200
+key 14 down
+wait 200
+key 14 up
+wait 200
+expect notes1 3
+expect step_cursor 72
+tap REC
+wait 60
+tap SAVE
+wait 500
+expect save_result 0
+tap EDIT
+wait 60
+tap EDIT
+wait 60
+tap EDIT
+wait 60
+spin SELECT -19
+wait 60
+expect setup_row 0
+spin PRESET -1
+wait 300
+expect slot 1
+expect notes1 3
+expect first1 0
+# Step entry back off for the rest of the test.
+spin SELECT 19
+wait 60
+spin PRESET -1
+wait 60
+tap SEQ
+wait 60
+
+# --- Tap tempo: SEQ again in time (about 500 ms = 120 BPM) ---
+tap SEQ
+wait 420
+tap SEQ
+wait 60
+expect bpm_x10 >1100
+expect bpm_x10 <1300
+
+# --- External clock: start, clocks, stop ---
+tap EDIT
+wait 60
+tap EDIT
+wait 60
+tap EDIT
+wait 60
+spin SELECT -15
+wait 60
+expect setup_row 4
+spin PRESET 1
+wait 60
+expect clock_ext 1
+tap SEQ
+wait 60
+tap PLAY
+wait 60
+expect playing 0
+midi FA
+wait 100
+expect countin 1
+clock 120 21
+expect playing 1
+expect ext_bpm_x10 >1100
+expect ext_bpm_x10 <1300
+shot ext_playing.png
+midi FC
+wait 200
+expect playing 0
+expect sounding 0
+
+# --- Back to INT, clear track, undo ---
+tap EDIT
+wait 60
+tap EDIT
+wait 60
+tap EDIT
+wait 60
+spin PRESET -1
+wait 60
+expect clock_ext 0
+spin SELECT 21
+wait 60
+expect setup_row 25
+spin PRESET 1
+wait 60
+expect notes1 0
+tap ARP
+wait 60
+expect notes1 3
+tap GLO
+wait 60
+expect logo 1
+shot logo_final.png

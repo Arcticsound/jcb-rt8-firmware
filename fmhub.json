@@ -1,0 +1,10 @@
+{
+  "what": "8-track MIDI loop recorder in the spirit of the Alesis MMT-8. Touch sensitivity kept on playback, quantize, undo, pedal and pitch bend, per-track mixer and loop lengths, note-fixing editor, built-in sample drums plus your own drum WAVs, USB host and Bluetooth sync, 8 song slots.",
+  "author": "John",
+  "kinds": [
+    "tracker"
+  ],
+  "image": "docs/card.png",
+  "color": "#3FA7FF",
+  "sounds": "own: original synthesized/sampled drum sounds made for this firmware"
+}

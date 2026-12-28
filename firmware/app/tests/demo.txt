@@ -1,0 +1,226 @@
+# JCB RT8 demo (0.2.0): lay a drum beat down in the track editor
+# (track 8 is DRUMS CH10 by default), step a bass line in, move
+# one bass note with ENV grab, then play it. Output: firmware/demo/.
+wait 600
+shot demo-logo.png
+tap SEQ
+wait 60
+spin K4 -2
+wait 60
+expect bars 2
+expect channel8 10
+# --- Drums in the editor: kick hat snare hat, 16 steps ---
+turn SELECT 7 10
+wait 60
+expect selected 8
+tap EDIT
+wait 60
+expect editor 1
+expect ed_pitch 36
+tap SEL
+wait 40
+spin PRESET 2
+wait 40
+tap SEL
+wait 40
+spin PRESET -1
+wait 40
+tap SEL
+wait 40
+spin PRESET 1
+wait 40
+tap SEL
+wait 40
+spin PRESET -2
+wait 40
+tap SEL
+wait 40
+spin PRESET 2
+wait 40
+tap SEL
+wait 40
+spin PRESET -1
+wait 40
+tap SEL
+wait 40
+spin PRESET 1
+wait 40
+tap SEL
+wait 40
+spin PRESET -2
+wait 40
+tap SEL
+wait 40
+spin PRESET 2
+wait 40
+tap SEL
+wait 40
+spin PRESET -1
+wait 40
+tap SEL
+wait 40
+spin PRESET 1
+wait 40
+tap SEL
+wait 40
+spin PRESET -2
+wait 40
+tap SEL
+wait 40
+spin PRESET 2
+wait 40
+tap SEL
+wait 40
+spin PRESET -1
+wait 40
+tap SEL
+wait 40
+spin PRESET 1
+wait 40
+tap SEL
+wait 40
+expect notes8 16
+spin SELECT -4
+wait 60
+shot editor-drums.png
+# --- Bass on track 1: ALGO changes track in the editor ---
+spin ALGO -7
+wait 60
+expect selected 1
+spin K3 -1
+wait 60
+expect quant_grid 2
+key 0 down
+wait 120
+key 0 up
+wait 60
+key 0 down
+wait 120
+key 0 up
+wait 60
+key 3 down
+wait 120
+key 3 up
+wait 60
+key 0 down
+wait 120
+key 0 up
+wait 60
+key 5 down
+wait 120
+key 5 up
+wait 60
+key 0 down
+wait 120
+key 0 up
+wait 60
+key 3 down
+wait 120
+key 3 up
+wait 60
+key 0 down
+wait 120
+key 0 up
+wait 60
+expect notes1 8
+shot editor-bass.png
+# --- Move the first bass note up two notes: K4, ENV, knob, ENV ---
+spin K4 1
+wait 60
+tap ENV
+wait 60
+spin PRESET 2
+wait 60
+tap ENV
+wait 60
+expect notes1 8
+shot editor-bass-moved.png
+# --- Play: drums + click are the FM-1's own audio ---
+tap SEQ
+wait 60
+wav demo.wav
+tap PLAY
+wait 2300
+expect playing 1
+shot demo-playing.png
+wait 8200
+tap PLAY
+wait 300
+wavstop
+expect peak_db_max >-24
+expect drum_trigs >20
+# --- Mixer page (0.5.0): EDIT, EDIT from tracks ---
+tap EDIT
+wait 60
+tap EDIT
+wait 60
+expect mixer 1
+shot demo-mixer.png
+tap GLO
+wait 60
+expect logo 1
+
+
+# --- 0.6.0 kit: crash + tom fill in bar 2, then the groove ---
+tap SEQ
+wait 60
+turn SELECT 7 10
+wait 60
+expect selected 8
+tap EDIT
+wait 60
+expect ed_pitch 36
+spin K3 1
+wait 40
+spin SELECT 2
+wait 40
+spin SELECT 2
+wait 40
+spin SELECT 2
+wait 40
+spin SELECT 2
+wait 40
+spin SELECT 2
+wait 40
+spin SELECT 2
+wait 40
+spin SELECT 2
+wait 40
+spin SELECT 2
+wait 60
+expect ed_cursor 384
+spin PRESET 4
+wait 40
+spin PRESET 2
+wait 60
+expect ed_pitch 49
+tap SEL
+wait 40
+expect notes8 17
+spin SELECT 2
+wait 40
+spin PRESET 3
+wait 40
+tap SEL
+wait 40
+expect notes8 18
+spin SELECT 1
+wait 40
+spin PRESET -1
+wait 40
+tap SEL
+wait 60
+expect notes8 19
+shot editor-drums-kit.png
+tap SEQ
+wait 60
+wav demo-groove.wav
+tap PLAY
+wait 2300
+expect playing 1
+wait 8200
+tap PLAY
+wait 300
+wavstop
+expect peak_db_max >-24
+expect peak_db_max <-1

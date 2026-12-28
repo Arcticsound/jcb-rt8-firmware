@@ -1,0 +1,153 @@
+# JCB RT8 simulator test 2: quantize-on-record, loop overdub,
+# autosave on stop, replace mode, time signatures, EXT continue.
+# Run like sim.txt with this file instead.
+
+wait 600
+tap SEQ
+wait 60
+# One bar, so loops are short (2 s at 120 BPM).
+spin K4 -1
+wait 60
+spin K4 -1
+wait 60
+spin K4 -1
+wait 60
+expect bars 1
+# Count-in off, quantize-on-record on.
+tap EDIT
+wait 60
+tap EDIT
+wait 60
+tap EDIT
+wait 60
+spin SELECT 8
+wait 60
+expect setup_row 8
+spin PRESET -1
+wait 60
+spin SELECT 6
+wait 60
+expect setup_row 14
+spin PRESET 1
+wait 60
+tap SEQ
+wait 60
+
+# Record pass 1 (no count-in), note lands off-grid, tidied on
+# punch-out by quantize-on-record.
+tap REC
+wait 60
+tap PLAY
+wait 30
+expect playing 1
+expect recording 1
+midi 90 3C 64
+wait 400
+midi 80 3C 00
+wait 100
+# Loop overdub pass 2: a second note while it keeps playing.
+wait 1600
+midi 90 40 64
+wait 400
+midi 80 40 00
+wait 100
+tap REC
+wait 100
+expect recording 0
+expect notes1 2
+expect first1 24
+# Stop: autosave writes the slot without pressing SAVE.
+tap PLAY
+wait 600
+expect playing 0
+expect dirty 0
+expect save_result 0
+reboot
+wait 600
+expect logo 1
+tap SEQ
+wait 60
+expect notes1 2
+expect bars 1
+
+# Replace mode: a silent pass erases the track as it goes.
+tap EDIT
+wait 60
+tap EDIT
+wait 60
+tap EDIT
+wait 60
+spin SELECT 11
+wait 60
+expect setup_row 11
+spin PRESET 1
+wait 60
+expect replace 1
+tap SEQ
+wait 60
+tap REC
+wait 60
+tap PLAY
+wait 2300
+expect recording 1
+tap REC
+wait 100
+expect notes1 0
+tap PLAY
+wait 300
+tap ARP
+wait 60
+expect notes1 2
+
+# Time signatures: 4/4 -> 3/4 -> 6/8 -> back.
+tap EDIT
+wait 60
+tap EDIT
+wait 60
+tap EDIT
+wait 60
+spin SELECT -9
+wait 60
+expect setup_row 2
+spin PRESET 1
+wait 60
+expect beats 3
+spin PRESET 1
+wait 60
+expect beats 3
+shot setup_68.png
+spin PRESET -1
+wait 60
+spin PRESET -1
+wait 60
+expect beats 4
+expect notes1 2
+
+# External clock with Continue.
+spin SELECT 2
+wait 60
+expect setup_row 4
+spin PRESET 1
+wait 60
+expect clock_ext 1
+tap SEQ
+wait 60
+midi FA
+wait 100
+expect playing 1
+clock 48 21
+midi FC
+wait 200
+expect playing 0
+midi FB
+wait 100
+expect playing 1
+clock 24 21
+expect ext_bpm_x10 >1100
+midi FC
+wait 200
+expect playing 0
+expect sounding 0
+tap GLO
+wait 60
+expect logo 1

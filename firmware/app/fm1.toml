@@ -1,0 +1,32 @@
+# JCB RT8 MIDI Recorder build settings for fm1-base's tools/build.py.
+# Build from the vendored fm1-base in the MIRAGE-1 tree (read-only
+# use; see ../README.md for the exact commands):
+#   cd <fm1-base checkout>
+#   python3 tools/build.py ../../../jcb-rt8/firmware/app --host
+#   python3 tools/build.py ../../../jcb-rt8/firmware/app
+name = "JCB-RT8"
+id_prefix = "FM-1_32"          # package identity, distinct from
+                               # MIRAGE-1's FM-1_31
+usb_manufacturer = "JCB"
+usb_product = "JCB RT8"
+o2 = ["rt8.c", "drums.c"]      # synced copies of ../../core/
+                               # (tools/sync_firmware_sources.py)
+words = "words.tsv"
+ble = true                     # Bluetooth MIDI: other unit/DAW
+                               # connects to the RT8 (peripheral)
+ble_stack = "own"              # fm1-base own stack, no JieLi lib
+ble_pairing = true             # pairing + bond kept in OBJ_BLE
+ble_central = true             # and RT8 connects to the other
+                               # FM-1 (setup: BLUETOOTH, BLE OTHER)
+usb_host = true                # USB port can host the other FM-1
+                               # (setup: USB HOST; no computer then)
+companion = true               # pattern slots + drum kit as files
+                               # for the loader page (slot1.rt8 ..
+                               # slot8.rt8, drumkit.rt8k)
+licence = "MIT"                # app licence; fm1-base stays MPL-2.0
+author = "John"
+title = "JCB RT8 MIDI Recorder"
+tagline = "8-track MIDI loop recorder for the FM-1"
+description = "JCB RT8 MIDI Recorder for the M-VAVE FM-1: an 8-track MIDI loop recorder in the spirit of the Alesis MMT-8. Real-time and loop recording, quantize with undo, sustain pedal/pitch bend recording, per-track mixer and loop lengths, a track editor that fixes bad notes with one knob, a built-in 16-drum sample kit on channel 10 plus import of your own drum samples, USB host and Bluetooth MIDI sync, 8 song slots in flash plus a browser loader page."
+tags = ["synth", "utility"]
+credits = "Built on fm1-base (MPL-2.0) and felucca-bsp (MPL-2.0)."

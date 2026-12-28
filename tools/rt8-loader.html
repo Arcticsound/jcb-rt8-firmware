@@ -1,0 +1,1081 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>JCB RT8 0.7.1 - Song Loader</title>
+<style>
+  body { font-family: system-ui, sans-serif; background: #05070f; color: #eef2ff;
+         max-width: 640px; margin: 2em auto; padding: 0 1em; }
+  h1 { color: #6db3ff; margin-bottom: 0.1em; }
+  h1 .bolt { color: #ffc81e; }
+  .sub { color: #9fb4d8; margin-top: 0; }
+  button { font-size: 1.1em; padding: 0.6em 1.2em; margin: 0.3em 0.3em 0.3em 0;
+           border-radius: 10px; border: 2px solid #2b6fd6; background: #10264d;
+           color: #fff; cursor: pointer; }
+  button:disabled { opacity: 0.4; cursor: default; }
+  button.slot { padding: 0.5em 0.9em; }
+  button.slot.on { background: #2b6fd6; border-color: #ffc81e; }
+  #status { background: #0b1530; border: 1px solid #2b6fd6; border-radius: 10px;
+            padding: 0.8em 1em; min-height: 1.4em; margin: 1em 0; }
+  #devices { color: #9fb4d8; font-size: 0.9em; white-space: pre-wrap; }
+  progress { width: 100%; height: 1.2em; }
+  .warn { color: #ffc81e; }
+  h2 { color: #6db3ff; margin-top: 1.6em; }
+  select { font-size: 1em; padding: 0.3em; border-radius: 6px; }
+  .drumrow { border: 1px solid #2b6fd6; border-radius: 10px;
+             padding: 0.5em 0.8em; margin: 0.4em 0;
+             background: #0b1530; }
+  .drumrow .dname { font-weight: bold; color: #ffc81e; }
+  .drumrow .dinfo { color: #9fb4d8; display: block;
+                    margin: 0.2em 0; }
+  .drumrow button { font-size: 0.95em; padding: 0.4em 0.8em; }
+  #kitmeter.over { color: #ff8b8b; font-weight: bold; }
+</style>
+</head>
+<body>
+<h1>JCB <span class="bolt">RT8</span> Song Loader</h1>
+<p class="sub">Save a song from the FM-1 to this computer, or send a
+song file (.rt8) to the FM-1. Use Chrome or Edge. Keep the FM-1
+stopped (not playing) while you send or save. This page goes with
+firmware 0.7.1 - use the page and firmware from the same kit.</p>
+
+<button id="connect">1. Connect to FM-1</button>
+<div id="status">Not connected yet. Plug the FM-1 in with a USB data
+cable, turn it on, then click Connect.</div>
+
+<p><b>2. Pick a song slot:</b></p>
+<div id="slots"></div>
+
+<p><b>3. Save or send:</b></p>
+<button id="download" disabled>Save song from FM-1</button>
+<button id="pick" disabled>Choose a .rt8 file...</button>
+<input type="file" id="file" accept=".rt8" hidden>
+<button id="upload" disabled>Send song to FM-1</button>
+<progress id="bar" value="0" max="100" hidden></progress>
+<p class="warn">Sending replaces the song in the slot you picked.
+Save it first if you want to keep it.</p>
+
+<h2>Drum samples - your own sounds</h2>
+<p>Put your own drum files on the 16 drums, one row at a time -
+the old sampled drum machine way. A normal <b>WAV file</b> works
+as-is: <b>.wav or .wave</b>, mono or stereo, 8/16/24/32-bit or
+float. (The page checks the file itself, not just its name.)
+For each drum: click <b>CHOOSE FILE</b>, then <b>HEAR IT</b> to
+check it. The page trims the silence, evens the loudness, mixes
+to mono, and crushes it to 8-bit - that crunch is the old
+digital drum sound. A drum you leave alone keeps its built-in
+sound. Your files stay on this computer; nothing is uploaded
+anywhere, and no samples come bundled with the RT8.</p>
+<p><label>Sound quality / crunch for the whole kit:
+<select id="kitrate">
+  <option value="10000">10,000 - crunchiest, uses least room</option>
+  <option value="16000" selected>16,000 - crunchy (good start)</option>
+  <option value="22000">22,000 - clearer, still gritty</option>
+  <option value="33000">33,000 - clearest, uses most room</option>
+</select></label></p>
+<div id="drums"></div>
+<input type="file" id="drumfile" accept=".wav,.wave,audio/wav,audio/x-wav" hidden>
+<p id="kitmeter"></p>
+<progress id="kitbar" value="0" max="100" hidden></progress>
+<p><button id="sendkit" disabled>SEND KIT TO RT8</button>
+<button id="getkit" disabled>GET KIT FROM RT8</button></p>
+<p><button id="backupkit">BACK UP KIT</button>
+<button id="restorekit">RESTORE KIT</button>
+<input type="file" id="kitfile" accept=".rt8k" hidden>
+<button id="clearkit">CLEAR TO BUILT-IN</button></p>
+<p class="warn">Sending a kit replaces the drum samples in the
+RT8 now. Songs are not touched. BACK UP KIT saves the kit on
+this page as a file on this computer; RESTORE KIT loads one
+back. Keep the FM-1 stopped (not playing) while you send.</p>
+<div id="devices"></div>
+
+<script>
+"use strict";
+/* ---- wire format (fm1-base companion services, docs/COMPANION.md) ----
+ * F0 pack7(00 59 cmd len24 body ~sum8(body)) F7.
+ * pack7 is LSB-first: the byte stream is a little-endian bit
+ * stream re-sliced into 7-bit bytes. It is NOT the header-byte
+ * grouping some SysEx formats use; that mistake made an FM-1
+ * silently ignore every request once (MIRAGE-1, 2026-12-23), so
+ * tools/test_loader.mjs pins golden wire bytes from fm1-base's
+ * own framing (tools/fm1_install.py pack7). */
+// [pack7-begin]
+function pack7(data) {
+  const out = [];
+  let acc = 0, nb = 0;
+  for (const b of data) {
+    acc |= b << nb;
+    nb += 8;
+    while (nb >= 7) {
+      out.push(acc & 0x7F);
+      acc >>= 7;
+      nb -= 7;
+    }
+  }
+  if (nb) out.push(acc & 0x7F);
+  return Uint8Array.from(out);
+}
+function unpack7(data) {
+  const out = [];
+  let acc = 0, nb = 0;
+  for (const b of data) {
+    acc |= (b & 0x7F) << nb;
+    nb += 7;
+    while (nb >= 8) {
+      out.push(acc & 0xFF);
+      acc >>= 8;
+      nb -= 8;
+    }
+  }
+  return Uint8Array.from(out);
+}
+function companionFrame(cmd, body) {
+  const inner = new Uint8Array(6 + body.length + 1);
+  inner[0] = 0x00; inner[1] = 0x59; inner[2] = cmd;
+  inner[3] = body.length & 0xFF;
+  inner[4] = (body.length >> 8) & 0xFF;
+  inner[5] = (body.length >> 16) & 0xFF;
+  inner.set(body, 6);
+  let sum = 0;
+  for (const b of body) sum = (sum + b) & 0xFF;
+  inner[6 + body.length] = (~sum) & 0xFF;
+  const packed = pack7(inner);
+  const frame = new Uint8Array(packed.length + 2);
+  frame[0] = 0xF0;
+  frame.set(packed, 1);
+  frame[frame.length - 1] = 0xF7;
+  return frame;
+}
+function parseCompanionFrame(frame) {
+  if (frame.length < 4 || frame[0] !== 0xF0 ||
+      frame[frame.length - 1] !== 0xF7)
+    return null;
+  const inner = unpack7(frame.subarray(1, frame.length - 1));
+  if (inner.length < 7 || inner[0] !== 0x00 || inner[1] !== 0x59)
+    return null;
+  const len = inner[3] | (inner[4] << 8) | (inner[5] << 16);
+  if (inner.length < 6 + len + 1) return null;
+  const body = inner.subarray(6, 6 + len);
+  let sum = 0;
+  for (const b of body) sum = (sum + b) & 0xFF;
+  if (((~sum) & 0xFF) !== inner[6 + len]) return null;
+  return { cmd: inner[2], body: Uint8Array.from(body) };
+}
+// [pack7-end]
+
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1;
+    t[n] = c >>> 0;
+  }
+  return t;
+})();
+function crc32(bytes) {
+  let crc = 0xFFFFFFFF;
+  for (let i = 0; i < bytes.length; i++)
+    crc = CRC_TABLE[(crc ^ bytes[i]) & 0xFF] ^ (crc >>> 8);
+  return (crc ^ 0xFFFFFFFF) >>> 0;
+}
+const u16le = v => [v & 0xFF, (v >> 8) & 0xFF];
+const u32le = v => [v & 0xFF, (v >> 8) & 0xFF, (v >> 16) & 0xFF, (v >>> 24) & 0xFF];
+const readU16 = (b, o) => b[o] | (b[o + 1] << 8);
+const readU32 = (b, o) =>
+  (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0;
+
+/* ---- drum sample kit (RT8K) + WAV conversion ----
+ * Kit blob: header "RT8K", u8 version=1, u8 drum_count=16,
+ * u16 reserved=0; then 16 entries {u32 offset, u32 length,
+ * u32 rate} little-endian, offsets from blob start (sample
+ * data starts at byte 200); signed 8-bit (int8) sample data,
+ * 0 = silence; trailing u32 CRC32 (IEEE) of all preceding
+ * bytes. An empty drum has length 0 (offset/rate 0) and plays
+ * the RT8's built-in sound. Total blob cap KIT_MAX bytes.
+ * Drum order is app.c's voice order (DV_KICK..DV_CLAVE);
+ * DRUM_NOTES is each drum's main channel-10 note. The editor
+ * rows omit TOM M, but it is a real voice (note 47), so it
+ * gets a row here.
+ * Wire: the kit is companion file index 8 (0-7 are the song
+ * slots), sent with the same files ops as songs - see the
+ * kit*Body builders below. John's files stay John's:
+ * conversion happens here in the browser, nothing is uploaded
+ * anywhere, and no samples are bundled with firmware or page. */
+// [kit-begin]
+const DRUM_NAMES = ["KICK", "SNARE", "HAT", "OPEN", "CLAP", "RIM",
+  "CRASH", "RIDE", "TOM L", "TOM M", "TOM H", "CONGA", "COWB",
+  "TAMB", "SHAKER", "CLAVE"];
+const DRUM_NOTES = [36, 38, 42, 46, 39, 37, 49, 51, 45, 47, 50,
+  63, 56, 54, 70, 75];
+const KIT_MAX = 45024;                  /* blob total: the flash
+ * room for one kit copy (about 2.8 seconds at 16,000) */
+const KIT_HDR = 200;                    /* 8 + 16 * 12 */
+const KIT_FILE_INDEX = 8;               /* files 0-7 = song slots */
+const KIT_CHUNK = 512;                  /* write chunk, as songs */
+const KIT_READ_CHUNK = 256;             /* read chunk, as songs */
+
+function isWav(bytes) {
+  return bytes.length >= 12 &&
+    bytes[0] === 0x52 && bytes[1] === 0x49 &&   /* RIFF */
+    bytes[2] === 0x46 && bytes[3] === 0x46 &&
+    bytes[8] === 0x57 && bytes[9] === 0x41 &&   /* WAVE */
+    bytes[10] === 0x56 && bytes[11] === 0x45;
+}
+
+function parseWav(bytes) {
+  if (!isWav(bytes))
+    throw new Error("That is not a WAV (.wav/.wave) file - the " +
+      "page checked inside the file, not just its name. Pick a " +
+      "WAV file for this drum.");
+  const dv = new DataView(bytes.buffer, bytes.byteOffset,
+                          bytes.byteLength);
+  const tag = o => String.fromCharCode(bytes[o], bytes[o + 1],
+                                       bytes[o + 2], bytes[o + 3]);
+  let fmt = null, data = null;
+  for (let o = 12; o + 8 <= bytes.length;) {
+    const id = tag(o), size = dv.getUint32(o + 4, true);
+    const body = o + 8;
+    if (body > bytes.length) break;
+    if (id === "fmt " && size >= 16 && body + 16 <= bytes.length) {
+      let format = dv.getUint16(body, true);
+      if (format === 0xFFFE && size >= 40 &&
+          body + 40 <= bytes.length)
+        format = dv.getUint16(body + 24, true); /* extensible */
+      fmt = { format, channels: dv.getUint16(body + 2, true),
+              rate: dv.getUint32(body + 4, true),
+              bits: dv.getUint16(body + 14, true) };
+    } else if (id === "data" && !data) {
+      data = { off: body, size: Math.min(size, bytes.length - body) };
+    }
+    o = body + size + (size & 1);
+  }
+  if (!fmt || !data)
+    throw new Error("That WAV file is missing its sound data.");
+  const { format, channels, rate, bits } = fmt;
+  if (channels < 1 || channels > 8 || rate < 1000 || rate > 384000)
+    throw new Error("That WAV file has an odd shape (" +
+      channels + " channels, " + rate + " Hz).");
+  if (format !== 1 && format !== 3)
+    throw new Error("That WAV file uses compression this page " +
+      "cannot read. Save it as plain PCM WAV and try again.");
+  if (format === 1 && ![8, 16, 24, 32].includes(bits))
+    throw new Error("That WAV file is " + bits +
+      "-bit; 8, 16, 24 or 32-bit WAV works.");
+  if (format === 3 && bits !== 32 && bits !== 64)
+    throw new Error("That WAV file is " + bits +
+      "-bit float; 32 or 64-bit float WAV works.");
+  const bytesPer = Math.ceil(bits / 8);
+  const frames = Math.floor(data.size / (bytesPer * channels));
+  if (frames < 1) throw new Error("That WAV file is empty.");
+  if (frames / rate > 20)
+    throw new Error("That sound is " +
+      Math.round(frames / rate) + " seconds long - too long " +
+      "for one drum. The whole kit holds about 2.8 seconds " +
+      "of sound in total at " +
+      "16,000. Trim it shorter and try again.");
+  const out = new Float32Array(frames);
+  for (let i = 0; i < frames; i++) {
+    let sum = 0;
+    for (let c = 0; c < channels; c++) {
+      const o = data.off + (i * channels + c) * bytesPer;
+      let v;
+      if (format === 3) {                       /* float */
+        v = bits === 64 ? dv.getFloat64(o, true)
+                        : dv.getFloat32(o, true);
+        if (!Number.isFinite(v)) v = 0;
+      } else if (bits === 8) v = (bytes[o] - 128) / 128;
+      else if (bits === 16) v = dv.getInt16(o, true) / 32768;
+      else if (bits === 24) {
+        let x = bytes[o] | (bytes[o + 1] << 8) |
+                (bytes[o + 2] << 16);
+        if (x & 0x800000) x -= 0x1000000;
+        v = x / 8388608;
+      } else v = dv.getInt32(o, true) / 2147483648;
+      sum += v;
+    }
+    out[i] = sum / channels;                    /* mono mixdown */
+  }
+  return { samples: out, rate, channels, bits, format };
+}
+
+/* DC removal, trim silence, normalize to 0.92 - always on. */
+function trimAndNormalize(samples) {
+  /* DC first: many drum files sit on an offset, which thumps
+   * at the start/end and wastes headroom. */
+  let mean = 0;
+  for (const v of samples) mean += v;
+  mean /= Math.max(1, samples.length);
+  let s = new Float32Array(samples.length);
+  let peak = 0;
+  for (let i = 0; i < samples.length; i++) {
+    s[i] = samples[i] - mean;
+    peak = Math.max(peak, Math.abs(s[i]));
+  }
+  if (peak < 0.0001)
+    throw new Error("That file is silent (or all one level) - " +
+      "there is no drum sound in it to use.");
+  /* Trim below -40 dB of peak: hiss tail, not drum. */
+  const th = Math.max(0.002, peak * 0.01);
+  let a = 0, b = s.length;
+  while (a < b && Math.abs(s[a]) < th) a++;
+  while (b > a && Math.abs(s[b - 1]) < th) b--;
+  a = Math.max(0, a - 16);                      /* keep a breath */
+  b = Math.min(s.length, b + 16);
+  if (b > a) s = s.subarray(a, b);
+  peak = 0;
+  for (const v of s) peak = Math.max(peak, Math.abs(v));
+  /* 0.92, not full scale: leave the mix some headroom. */
+  const g = 0.92 / peak, out = new Float32Array(s.length);
+  for (let i = 0; i < s.length; i++) out[i] = s[i] * g;
+  return out;
+}
+
+/* Windowed-sinc resample with anti-aliasing. Linear
+ * interpolation folds everything above the new Nyquist back
+ * down as inharmonic crackle when going 44.1k -> 10/16k. */
+function resample(samples, srcRate, dstRate) {
+  if (srcRate === dstRate) return Float32Array.from(samples);
+  const ratio = dstRate / srcRate;
+  const n = Math.max(1, Math.round(samples.length * ratio));
+  const out = new Float32Array(n);
+  const cutoff = Math.min(1, ratio) * 0.92;
+  const half = Math.min(64, Math.ceil(16 / cutoff));
+  for (let i = 0; i < n; i++) {
+    const pos = i / ratio;
+    const j0 = Math.max(0, Math.ceil(pos - half));
+    const j1 = Math.min(samples.length - 1, Math.floor(pos + half));
+    let sum = 0, wsum = 0;
+    for (let j = j0; j <= j1; j++) {
+      const x = (j - pos) * cutoff;
+      const sinc = x === 0 ? 1 : Math.sin(Math.PI * x) / (Math.PI * x);
+      const win = 0.5 + 0.5 * Math.cos(Math.PI * (j - pos) / half);
+      const w = sinc * win;
+      sum += samples[j] * w;
+      wsum += w;
+    }
+    out[i] = wsum !== 0 ? sum / wsum : 0;
+  }
+  return out;
+}
+
+/* Micro-fades: ~0.5 ms in, ~6 ms out, so a trimmed transient
+ * or a tail cut mid-ring never clicks. */
+function applyFades(samples, rate) {
+  const out = Float32Array.from(samples);
+  const fin = Math.min(out.length, Math.round(rate * 0.0005));
+  const fout = Math.min(out.length, Math.round(rate * 0.006));
+  for (let i = 0; i < fin; i++)
+    out[i] *= 0.5 - 0.5 * Math.cos(Math.PI * i / Math.max(1, fin));
+  for (let i = 0; i < fout; i++) {
+    const k = out.length - 1 - i;
+    out[k] *= 0.5 - 0.5 * Math.cos(Math.PI * i / Math.max(1, fout));
+  }
+  return out;
+}
+
+/* 8-bit crush: signed bytes (int8), 0 = silence - the RT8K
+ * sample format. Stored in a Uint8Array, so -128..127 wrap. */
+function crush8(samples) {
+  const out = new Uint8Array(samples.length);
+  for (let i = 0; i < samples.length; i++) {
+    const v = Math.round(
+      Math.max(-1, Math.min(1, samples[i])) * 127);
+    out[i] = v & 0xFF;
+  }
+  return out;
+}
+
+function convertWav(bytes, targetRate) {
+  const w = parseWav(bytes);
+  const s = trimAndNormalize(w.samples);
+  const data = crush8(applyFades(resample(s, w.rate, targetRate),
+                                 targetRate));
+  return { data, rate: targetRate,
+           seconds: data.length / targetRate,
+           source: w.channels + (w.channels === 1 ? " channel, "
+             : " channels mixed to mono, ") + w.bits + "-bit" +
+             (w.format === 3 ? " float" : "") + ", " +
+             w.rate.toLocaleString() + " Hz WAV" };
+}
+
+function kitTotal(samples) {
+  let total = KIT_HDR + 4;                      /* header + CRC */
+  for (const s of samples) if (s) total += s.data.length;
+  return total;
+}
+
+function buildKit(samples) {
+  samples.forEach((s, v) => {
+    if (s && (s.data.length < 4 || s.rate < 4000 ||
+              s.rate > 48000))
+      throw new Error("The " + DRUM_NAMES[v] + " sound is too " +
+        "short to use. Pick a longer file for that drum.");
+  });
+  const total = kitTotal(samples);
+  if (total > KIT_MAX)
+    throw new Error("That kit is too big: " +
+      total.toLocaleString() + " bytes, and the RT8 holds " +
+      KIT_MAX.toLocaleString() + ". Shorter sounds or a " +
+      "lower rate will fit.");
+  const out = new Uint8Array(total);
+  const dv = new DataView(out.buffer);
+  out.set([0x52, 0x54, 0x38, 0x4B], 0);         /* RT8K */
+  out[4] = 1;                                   /* version */
+  out[5] = 16;                                  /* drum_count */
+  /* bytes 6-7: reserved, 0 */
+  let off = KIT_HDR;
+  samples.forEach((s, v) => {
+    const e = 8 + v * 12;
+    if (s && s.data.length) {
+      dv.setUint32(e, off, true);
+      dv.setUint32(e + 4, s.data.length, true);
+      dv.setUint32(e + 8, s.rate, true);
+      out.set(s.data, off);
+      off += s.data.length;
+    }
+    /* empty drum: offset/length/rate all 0 = built-in sound */
+  });
+  dv.setUint32(total - 4, crc32(out.subarray(0, total - 4)), true);
+  return out;
+}
+
+function parseKit(bytes) {
+  const bad = why => new Error("That is not a good RT8 drum " +
+    "kit file (.rt8k)" + (why ? " - " + why : "") + ".");
+  if (bytes.length < KIT_HDR + 4 || bytes.length > KIT_MAX)
+    throw bad("it is " + bytes.length.toLocaleString() +
+              " bytes");
+  if (bytes[0] !== 0x52 || bytes[1] !== 0x54 ||
+      bytes[2] !== 0x38 || bytes[3] !== 0x4B)
+    throw bad("");
+  if (bytes[4] !== 1) throw bad("version " + bytes[4]);
+  if (bytes[5] !== 16) throw bad(bytes[5] + " drums");
+  if (bytes[6] || bytes[7]) throw bad("reserved bytes set");
+  const dv = new DataView(bytes.buffer, bytes.byteOffset,
+                          bytes.byteLength);
+  if (dv.getUint32(bytes.length - 4, true) !==
+      crc32(bytes.subarray(0, bytes.length - 4)))
+    throw bad("its check number does not match, so it is " +
+              "damaged");
+  const samples = new Array(16).fill(null);
+  const ranges = [];
+  for (let v = 0; v < 16; v++) {
+    const e = 8 + v * 12;
+    const off = dv.getUint32(e, true);
+    const len = dv.getUint32(e + 4, true);
+    const rate = dv.getUint32(e + 8, true);
+    if (!len) {
+      if (off || rate)
+        throw bad("the " + DRUM_NAMES[v] + " entry is damaged");
+      continue;
+    }
+    if (len < 4 || off < KIT_HDR ||
+        off + len > bytes.length - 4 ||
+        rate < 4000 || rate > 48000)
+      throw bad("the " + DRUM_NAMES[v] + " entry is damaged");
+    ranges.push([off, off + len]);
+    samples[v] = { data: Uint8Array.from(
+                     bytes.subarray(off, off + len)),
+                   rate, seconds: len / rate };
+  }
+  ranges.sort((x, y) => x[0] - y[0]);
+  for (let i = 1; i < ranges.length; i++)
+    if (ranges[i][0] < ranges[i - 1][1])
+      throw bad("two drums overlap");
+  return samples;
+}
+
+/* Kit wire bodies for the companion files service (cmd 0x61).
+ * File index 8 is the drum kit; ops match the song slots:
+ * 0 list, 1 read, 3 begin write, 4 write chunk, 5 commit.
+ * Every reply body is [op, status, index u16le, rest...];
+ * status 0 = ok. Begin/chunk replies carry rest = u32le next
+ * offset the FM-1 expects; read replies carry rest = u32le
+ * offset + data. test_loader.mjs pins golden frame bytes. */
+function kitListBody() {
+  return Uint8Array.from([0, ...u16le(KIT_FILE_INDEX)]);
+}
+function kitReadBody(off, want) {
+  return Uint8Array.from([1, ...u16le(KIT_FILE_INDEX),
+                          ...u32le(off), ...u16le(want)]);
+}
+function kitBeginBody(bytes) {
+  return Uint8Array.from([3, ...u16le(KIT_FILE_INDEX),
+                          ...u32le(bytes.length),
+                          ...u32le(crc32(bytes))]);
+}
+function kitChunkBody(off, chunk) {
+  const body = new Uint8Array(7 + chunk.length);
+  body.set([4, ...u16le(KIT_FILE_INDEX), ...u32le(off)], 0);
+  body.set(chunk, 7);
+  return body;
+}
+function kitCommitBody() {
+  return Uint8Array.from([5, ...u16le(KIT_FILE_INDEX)]);
+}
+/* The kit sits in flash behind a 32-byte file head. The FM-1's
+ * update loader scans that flash area for its own records,
+ * marked "AT" at bytes 0xF06..0xF07 of every 4K sector, and
+ * would chew on a kit that happens to put those two bytes
+ * there. The firmware refuses such a kit; check here first so
+ * the message can be plain. Changing the rate (or trimming a
+ * sound) shifts the bytes and fixes it. */
+function kitFlashClash(bytes) {
+  for (let p = 0xF06 - 32; p + 1 < bytes.length; p += 4096)
+    if (bytes[p] === 0x41 && bytes[p + 1] === 0x54) return true;
+  return false;
+}
+// [kit-end]
+
+/* Companion files client over request(cmd, body) -> Promise<body>. */
+function makeClient(request) {
+  const STATUS = ["ok", "busy - stop playing and try again",
+    "no such file", "not allowed", "out of range",
+    "checksum mismatch - try sending again", "the FM-1 refused it",
+    "out of order - try again", "bad request", "unknown operation"];
+  async function filesOp(body) {
+    const ans = await request(0x61, Uint8Array.from(body));
+    if (!ans || ans.length < 4)
+      throw new Error("The FM-1 did not answer. Is it still plugged in?");
+    const r = { op: ans[0], status: ans[1], index: readU16(ans, 2),
+                rest: ans.subarray(4) };
+    if (r.status !== 0)
+      throw new Error("That did not work: " +
+                      (STATUS[r.status] || ("status " + r.status)));
+    return r;
+  }
+  return {
+    async info() {
+      const ans = await request(0x60, new Uint8Array([3]));
+      if (!ans || ans.length < 20)
+        throw new Error("No answer - is JCB RT8 running on the FM-1?");
+      /* head: u8 ver, u32 services, u16 read, u16 write, u16
+       * files, u16 params (13 bytes), then identity\0 name\0
+       * version\0 extras\0 */
+      let p = 13;
+      const strings = [];
+      for (let i = 0; i < 4; i++) {
+        let s = "";
+        while (p < ans.length && ans[p]) s += String.fromCharCode(ans[p++]);
+        p++;
+        strings.push(s);
+      }
+      return { identity: strings[0], name: strings[1],
+               version: strings[2], extras: strings[3],
+               files: readU16(ans, 9) };
+    },
+    async listFile(index) {
+      const r = await filesOp([0, ...u16le(index)]);
+      const count = readU16(r.rest, 0);
+      if (index >= count) return null;
+      let name = "";
+      for (let i = 12; i < r.rest.length && r.rest[i]; i++)
+        name += String.fromCharCode(r.rest[i]);
+      return { name, size: readU32(r.rest, 4), room: readU32(r.rest, 8) };
+    },
+    async readFile(index, size, onProgress) {
+      const out = new Uint8Array(size);
+      let off = 0;
+      while (off < size) {
+        const want = Math.min(256, size - off);
+        const r = await filesOp([1, ...u16le(index), ...u32le(off),
+                                 ...u16le(want)]);
+        const gotOff = readU32(r.rest, 0);
+        const data = r.rest.subarray(4);
+        if (gotOff !== off || data.length === 0)
+          throw new Error("Saving stopped partway. Try again.");
+        out.set(data.subarray(0, Math.min(data.length, size - off)), off);
+        off += Math.min(data.length, size - off);
+        if (onProgress) onProgress(off, size);
+      }
+      return out;
+    },
+    async writeFile(index, bytes, onProgress) {
+      let r = await filesOp([3, ...u16le(index), ...u32le(bytes.length),
+                             ...u32le(crc32(bytes))]);
+      let next = readU32(r.rest, 0);
+      while (next < bytes.length) {
+        const chunk = bytes.subarray(next,
+                                     Math.min(next + 512, bytes.length));
+        r = await filesOp([4, ...u16le(index), ...u32le(next), ...chunk]);
+        const n2 = readU32(r.rest, 0);
+        if (n2 <= next) throw new Error("Sending stopped partway. Try again.");
+        next = n2;
+        if (onProgress) onProgress(next, bytes.length);
+      }
+      await filesOp([5, ...u16le(index)]);
+    },
+    /* Drum kit = companion file 8. Firmware without sample
+     * drums lists only the 8 song slots, so listFile(8) comes
+     * back null (or the op is refused) - say so in plain words
+     * instead of failing mid-send. */
+    async kitFile() {
+      try {
+        return await this.listFile(KIT_FILE_INDEX);
+      } catch (e) {
+        return null;
+      }
+    },
+    async writeKit(bytes, onProgress) {
+      if (kitFlashClash(bytes))
+        throw new Error("This exact kit cannot sit in the " +
+          "FM-1's memory safely (two of its bytes land where " +
+          "the update loader looks for its own marks). Change " +
+          "the sound quality/rate above, or trim one sound a " +
+          "little, then SEND again. Nothing was sent.");
+      const f = await this.kitFile();
+      if (!f)
+        throw new Error("This FM-1 does not take drum samples " +
+          "yet - it needs the newer RT8 firmware from the same " +
+          "kit as this page. Songs above still work.");
+      let r = await filesOp(kitBeginBody(bytes));
+      let next = readU32(r.rest, 0);
+      while (next < bytes.length) {
+        const chunk = bytes.subarray(next,
+          Math.min(next + KIT_CHUNK, bytes.length));
+        r = await filesOp(kitChunkBody(next, chunk));
+        const n2 = readU32(r.rest, 0);
+        if (n2 <= next)
+          throw new Error("Sending stopped partway. The kit " +
+            "in the RT8 was not changed. Try again.");
+        next = n2;
+        if (onProgress) onProgress(next, bytes.length);
+      }
+      await filesOp(kitCommitBody());
+    },
+    async readKit(onProgress) {
+      const f = await this.kitFile();
+      if (!f)
+        throw new Error("This FM-1 does not take drum samples " +
+          "yet - it needs the newer RT8 firmware from the same " +
+          "kit as this page.");
+      if (!f.size) return null;
+      const out = new Uint8Array(f.size);
+      let off = 0;
+      while (off < f.size) {
+        const want = Math.min(KIT_READ_CHUNK, f.size - off);
+        const r = await filesOp(kitReadBody(off, want));
+        const gotOff = readU32(r.rest, 0);
+        const data = r.rest.subarray(4);
+        if (gotOff !== off || data.length === 0)
+          throw new Error("Getting the kit stopped partway. " +
+            "Try again.");
+        const n = Math.min(data.length, f.size - off);
+        out.set(data.subarray(0, n), off);
+        off += n;
+        if (onProgress) onProgress(off, f.size);
+      }
+      return out;
+    }
+  };
+}
+
+/* ---- page ---- */
+const $ = id => document.getElementById(id);
+let client = null, slot = 0, chosen = null, chosenName = "";
+const slotBtns = [];
+for (let i = 0; i < 8; i++) {
+  const b = document.createElement("button");
+  b.className = "slot" + (i === 0 ? " on" : "");
+  b.textContent = String(i + 1);
+  b.onclick = () => {
+    slot = i;
+    slotBtns.forEach((x, j) => x.className = "slot" + (j === i ? " on" : ""));
+    say("Slot " + (i + 1) + " picked.");
+  };
+  $("slots").appendChild(b);
+  slotBtns.push(b);
+}
+function say(t) { $("status").textContent = t; }
+function progress(done, total) {
+  const bar = $("bar");
+  bar.hidden = total === 0;
+  bar.value = total ? Math.round(done * 100 / total) : 0;
+  if (done >= total) bar.hidden = true;
+}
+
+$("connect").onclick = async () => {
+  try {
+    if (!navigator.requestMIDIAccess) {
+      say("This browser cannot talk MIDI. Open this page in Chrome or Edge.");
+      return;
+    }
+    say("Asking the browser for MIDI permission - click Allow...");
+    const access = await navigator.requestMIDIAccess({ sysex: true });
+    const inputs = [...access.inputs.values()].filter(p => p.state === "connected");
+    const outputs = [...access.outputs.values()].filter(p => p.state === "connected");
+    $("devices").textContent =
+      "MIDI in: " + (inputs.map(p => p.name).join(", ") || "none") +
+      "\nMIDI out: " + (outputs.map(p => p.name).join(", ") || "none");
+    if (!inputs.length || !outputs.length) {
+      say("No MIDI device found. Use a USB data cable straight into " +
+          "the computer, turn the FM-1 on, wait a few seconds, " +
+          "then click Connect again.");
+      return;
+    }
+    /* Try each in/out pair until one answers as JCB RT8. */
+    let lastErr = null;
+    for (const input of inputs) {
+      for (const output of outputs) {
+        try {
+          const c = makeClient(makeRequest(input, output));
+          const info = await c.info();
+          if (info.name !== "JCB RT8")
+            throw new Error("found " + info.name + " " + info.version);
+          client = c;
+          let kitNote = "";
+          const kf = await client.kitFile();
+          if (!kf)
+            kitNote = " This firmware has no drum samples yet" +
+              " (songs still work).";
+          else if (kf.size > 204)
+            kitNote = " It has a drum kit loaded (" +
+              kf.size.toLocaleString() + " bytes) - GET KIT " +
+              "FROM RT8 below brings it here.";
+          else
+            kitNote = " No drum kit loaded yet - all built-in" +
+              " drum sounds.";
+          say("Connected to JCB RT8 " + info.version + " on " +
+              input.name + ". Pick a slot, then Save or Send." +
+              kitNote +
+              (info.version === "0.7.1" ? "" :
+               " Note: this page is for 0.7.1; songs still work," +
+               " but install the matching kit when you can."));
+          $("download").disabled = false;
+          $("pick").disabled = false;
+          updateKitUI();
+          return;
+        } catch (e) { lastErr = e; }
+      }
+    }
+    say("Found MIDI device(s), but none answered as JCB RT8. Check: " +
+        "(1) JCB RT8 is installed (the FM-1 picture says RT8), " +
+        "(2) music programs are closed, (3) the FM-1 is on its " +
+        "normal screen, not download mode. Then click Connect again." +
+        (lastErr ? " (" + lastErr.message + ")" : ""));
+  } catch (e) {
+    say("MIDI permission was not allowed. Click Connect again and " +
+        "choose Allow. If no box appears, click the padlock at the " +
+        "left of the address bar and allow MIDI for this page.");
+  }
+};
+
+function makeRequest(input, output) {
+  let waiter = null;
+  input.onmidimessage = ev => {
+    const parsed = parseCompanionFrame(ev.data);
+    if (parsed && waiter && parsed.cmd === waiter.cmd) {
+      const w = waiter;
+      waiter = null;
+      w.resolve(parsed.body);
+    }
+  };
+  return (cmd, body) => new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      if (waiter && waiter.cmd === cmd) waiter = null;
+      reject(new Error("no answer"));
+    }, 3000);
+    waiter = { cmd, resolve: v => { clearTimeout(timer); resolve(v); } };
+    output.send(companionFrame(cmd, body));
+  });
+}
+
+$("download").onclick = async () => {
+  try {
+    const f = await client.listFile(slot);
+    if (!f || f.size === 0) {
+      say("Slot " + (slot + 1) + " is empty - nothing to save.");
+      return;
+    }
+    say("Saving slot " + (slot + 1) + " (" + f.size + " bytes)...");
+    const bytes = await client.readFile(slot, f.size, progress);
+    const blob = new Blob([bytes], { type: "application/octet-stream" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "rt8-slot" + (slot + 1) + ".rt8";
+    a.click();
+    URL.revokeObjectURL(a.href);
+    say("Saved rt8-slot" + (slot + 1) + ".rt8 - keep it somewhere safe.");
+  } catch (e) { say(e.message); }
+};
+
+$("pick").onclick = () => $("file").click();
+$("file").onchange = async () => {
+  const file = $("file").files[0];
+  if (!file) return;
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (bytes.length < 20 || String.fromCharCode(...bytes.subarray(0, 4)) !== "RT8P") {
+    say("That is not an RT8 song file (.rt8). Pick another file.");
+    chosen = null;
+    $("upload").disabled = true;
+    return;
+  }
+  if (bytes[5] < 1 || bytes[5] > 128) {
+    say("That song file says " + bytes[5] + " bars; the RT8 " +
+        "holds 1 to 128 bars. Pick another file.");
+    chosen = null;
+    $("upload").disabled = true;
+    return;
+  }
+  if (bytes.length > 16352) {
+    say("That song has too many notes for one slot (" +
+        bytes.length + " bytes; a slot holds about 2,000 " +
+        "notes). Bars are room - notes and pedal/bend "
+        + "moves are the limit.");
+    chosen = null;
+    $("upload").disabled = true;
+    return;
+  }
+  chosen = bytes;
+  chosenName = file.name;
+  $("upload").disabled = false;
+  say("Ready: " + chosenName + " - " + bytes[5] + " bars, " +
+      bytes.length + " bytes. Click Send to put it in slot " +
+      (slot + 1) + ".");
+};
+
+$("upload").onclick = async () => {
+  if (!chosen) return;
+  try {
+    say("Sending " + chosenName + " to slot " + (slot + 1) +
+        " - keep the cable in...");
+    await client.writeFile(slot, chosen, progress);
+    say("Done. " + chosenName + " is now in slot " + (slot + 1) +
+        ". On the FM-1: EDIT, SONG SLOT, turn PRESET to " +
+        (slot + 1) + " to play it.");
+  } catch (e) { say(e.message); }
+};
+
+/* ---- drum samples page ---- */
+const DRUM_GLOSS = ["", "", " (closed hat)", " (open hat)", "",
+  "", "", "", "", "", "", "", " (cowbell)", " (tambourine)", "",
+  ""];
+let kitSamples = new Array(16).fill(null);  /* {data, rate, ...} */
+let kitSources = new Array(16).fill(null);  /* {bytes, name} */
+let drumPick = 0;                           /* row choosing a file */
+let audioCtx = null;
+const drumRows = [];
+
+for (let i = 0; i < 16; i++) {
+  const row = document.createElement("div");
+  row.className = "drumrow";
+  const name = document.createElement("span");
+  name.className = "dname";
+  name.textContent = DRUM_NAMES[i] + DRUM_GLOSS[i];
+  const info = document.createElement("span");
+  info.className = "dinfo";
+  const choose = document.createElement("button");
+  choose.textContent = "CHOOSE FILE";
+  choose.onclick = () => { drumPick = i; $("drumfile").click(); };
+  const hear = document.createElement("button");
+  hear.textContent = "HEAR IT";
+  hear.onclick = () => hearDrum(i);
+  const remove = document.createElement("button");
+  remove.textContent = "USE BUILT-IN";
+  remove.onclick = () => {
+    kitSamples[i] = null;
+    kitSources[i] = null;
+    updateKitUI();
+    say(DRUM_NAMES[i] + " is back to its built-in sound on " +
+        "this page. SEND KIT TO RT8 makes it so on the FM-1.");
+  };
+  row.append(name, info, choose, hear, remove);
+  $("drums").appendChild(row);
+  drumRows.push({ info, hear, remove });
+}
+
+function fmtKB(n) { return (n / 1024).toFixed(1) + " KB"; }
+
+function updateKitUI() {
+  let count = 0;
+  kitSamples.forEach((s, i) => {
+    const r = drumRows[i];
+    if (s) {
+      count++;
+      const src = kitSources[i] ? kitSources[i].name + " - " : "";
+      r.info.textContent = "note " + DRUM_NOTES[i] + " - " + src +
+        (s.data.length / s.rate).toFixed(2) + " seconds, " +
+        fmtKB(s.data.length) + " at " +
+        s.rate.toLocaleString() + " Hz";
+    } else {
+      r.info.textContent = "note " + DRUM_NOTES[i] +
+        " - built-in sound";
+    }
+    r.hear.disabled = !s;
+    r.remove.disabled = !s;
+  });
+  const total = kitTotal(kitSamples);
+  const over = total > KIT_MAX;
+  const meter = $("kitmeter");
+  meter.className = over ? "over" : "";
+  meter.textContent = "Kit on this page: " + count +
+    (count === 1 ? " drum" : " drums") + " with your sounds, " +
+    (16 - count) + " built-in. Size " + fmtKB(total) + " of " +
+    fmtKB(KIT_MAX) + " (" + total.toLocaleString() + " of " +
+    KIT_MAX.toLocaleString() + " bytes; the whole kit holds " +
+    "about 2.8 seconds of sound at 16,000)." +
+    (over ? " Too big - shorter sounds or a lower rate " +
+            "will fit." : "");
+  $("sendkit").disabled = !client || over;
+  $("getkit").disabled = !client;
+}
+
+function hearDrum(i) {
+  const s = kitSamples[i];
+  if (!s) return;
+  if (!audioCtx)
+    audioCtx = new (window.AudioContext ||
+                    window.webkitAudioContext)();
+  if (audioCtx.state === "suspended") audioCtx.resume();
+  const buf = audioCtx.createBuffer(1, s.data.length, s.rate);
+  const ch = buf.getChannelData(0);
+  for (let j = 0; j < s.data.length; j++)
+    ch[j] = (s.data[j] < 128 ? s.data[j] : s.data[j] - 256) / 128;
+  const src = audioCtx.createBufferSource();
+  src.buffer = buf;
+  src.connect(audioCtx.destination);
+  src.start();
+}
+
+$("drumfile").onchange = async () => {
+  const file = $("drumfile").files[0];
+  $("drumfile").value = "";
+  if (!file) return;
+  const i = drumPick;
+  try {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const rate = parseInt($("kitrate").value, 10);
+    const converted = convertWav(bytes, rate);
+    kitSamples[i] = converted;
+    kitSources[i] = { bytes, name: file.name };
+    updateKitUI();
+    say(DRUM_NAMES[i] + ": " + file.name + " (" +
+        converted.source + ") is now " +
+        converted.seconds.toFixed(2) + " seconds, " +
+        fmtKB(converted.data.length) + ". HEAR IT checks it. " +
+        "Do the other drums the same way, then SEND KIT TO RT8.");
+  } catch (e) { say(e.message); }
+};
+
+$("kitrate").onchange = () => {
+  /* Re-crush every drum chosen from a file at the new rate.
+   * Drums restored from a kit file keep their own rate until
+   * a file is chosen for them again. */
+  const rate = parseInt($("kitrate").value, 10);
+  let redone = 0;
+  kitSources.forEach((src, i) => {
+    if (!src) return;
+    try {
+      kitSamples[i] = convertWav(src.bytes, rate);
+      redone++;
+    } catch (e) { /* was fine before; keep the old crush */ }
+  });
+  updateKitUI();
+  say("Rate set to " + rate.toLocaleString() + "." +
+      (redone ? " " + redone + (redone === 1 ? " drum" : " drums") +
+                " re-crushed at the new rate - check the kit " +
+                "size below." : ""));
+};
+
+function kitProgress(done, total) {
+  const bar = $("kitbar");
+  bar.hidden = total === 0;
+  bar.value = total ? Math.round(done * 100 / total) : 0;
+  if (done >= total) bar.hidden = true;
+}
+
+function downloadFile(bytes, name) {
+  const blob = new Blob([bytes],
+                        { type: "application/octet-stream" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+$("sendkit").onclick = async () => {
+  try {
+    const bytes = buildKit(kitSamples);
+    const count = kitSamples.filter(Boolean).length;
+    say("Sending kit (" + bytes.length.toLocaleString() +
+        " bytes) - keep the cable in, and keep the FM-1 " +
+        "stopped. This replaces the drum samples in the RT8...");
+    await client.writeKit(bytes, kitProgress);
+    say("Done - your kit is in the RT8. " + count +
+        (count === 1 ? " drum plays" : " drums play") +
+        " your sounds; the rest keep their built-in sounds. " +
+        "Play track 8 (DRUMS) to hear them. BACK UP KIT saves " +
+        "a copy on this computer.");
+  } catch (e) { kitProgress(0, 0); say(e.message); }
+};
+
+$("getkit").onclick = async () => {
+  try {
+    say("Getting the kit from the RT8...");
+    const bytes = await client.readKit(kitProgress);
+    if (!bytes) {
+      say("No kit in the RT8 yet - every drum is playing its " +
+          "built-in sound. Choose files above and SEND KIT " +
+          "TO RT8 to put your sounds in.");
+      return;
+    }
+    kitSamples = parseKit(bytes);
+    kitSources = new Array(16).fill(null);
+    updateKitUI();
+    const count = kitSamples.filter(Boolean).length;
+    if (!count) {
+      say("No kit in the RT8 yet - every drum is playing its " +
+          "built-in sound. Choose files above and SEND KIT " +
+          "TO RT8 to put your sounds in.");
+      return;
+    }
+    say("Got the kit from the RT8: " + count +
+        (count === 1 ? " drum" : " drums") + " with your " +
+        "sounds, shown above. Change any drum and SEND it " +
+        "back, or BACK UP KIT to save a copy on this computer.");
+  } catch (e) { kitProgress(0, 0); say(e.message); }
+};
+
+$("backupkit").onclick = () => {
+  try {
+    downloadFile(buildKit(kitSamples), "rt8-drumkit.rt8k");
+    say("Saved rt8-drumkit.rt8k on this computer - that is " +
+        "the kit shown above. Keep it somewhere safe.");
+  } catch (e) { say(e.message); }
+};
+
+$("restorekit").onclick = () => $("kitfile").click();
+$("kitfile").onchange = async () => {
+  const file = $("kitfile").files[0];
+  $("kitfile").value = "";
+  if (!file) return;
+  try {
+    kitSamples = parseKit(new Uint8Array(await file.arrayBuffer()));
+    kitSources = new Array(16).fill(null);
+    updateKitUI();
+    const count = kitSamples.filter(Boolean).length;
+    say("Loaded " + file.name + ": " + count +
+        (count === 1 ? " drum" : " drums") + " with samples, " +
+        "shown above. SEND KIT TO RT8 puts it in the FM-1 " +
+        "(replacing the kit in there now).");
+  } catch (e) { say(e.message); }
+};
+
+$("clearkit").onclick = () => {
+  if (!confirm("Clear every drum on this page back to its " +
+               "built-in sound? BACK UP KIT first if you want " +
+               "to keep this kit. The RT8 itself does not " +
+               "change until you SEND."))
+    return;
+  kitSamples = new Array(16).fill(null);
+  kitSources = new Array(16).fill(null);
+  updateKitUI();
+  say("All 16 drums are back to built-in sounds on this page. " +
+      "SEND KIT TO RT8 puts that on the FM-1 too.");
+};
+
+updateKitUI();
+</script>
+</body>
+</html>

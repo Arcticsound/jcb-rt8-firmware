@@ -1,0 +1,335 @@
+# JCB RT8 simulator test 4 (0.3.0): 128 bars.
+# Set 128 bars, edit at both ends, bar jump, follow, record/play,
+# save/reboot, shrink+undo.
+
+wait 600
+tap SEQ
+wait 60
+expect bars 4
+
+# --- K4 steps to 128 in one fast spin (detents add up) ---
+spin K4 10
+wait 60
+expect bars 128
+spin K4 5
+wait 60
+expect bars 128
+spin K4 -1
+wait 60
+expect bars 96
+spin K4 1
+wait 60
+expect bars 128
+
+# --- Editor: note in bar 1, OCT jumps bars, note in bar 128 ---
+tap EDIT
+wait 60
+expect editor 1
+expect ed_bar 1
+expect ed_follow 1
+tap SEL
+wait 60
+expect notes1 1
+tap OCT+
+wait 60
+expect ed_bar 2
+tap OCT-
+wait 60
+expect ed_bar 1
+# SELECT fast spin accelerates: 6 detents = 96 grid steps = 6 bars
+spin SELECT 6
+wait 60
+expect ed_bar 7
+# OCT+ the rest of the way to bar 128
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+tap OCT+
+wait 20
+expect ed_bar 128
+tap SEL
+wait 60
+expect notes1 2
+shot editor_bar128.png
+# OCT+ wraps to bar 1
+tap OCT+
+wait 60
+expect ed_bar 1
+
+# --- Play: editor window follows the playhead (cursor stays) ---
+tap PLAY
+wait 100
+expect countin 1
+wait 2100
+expect playing 1
+expect pos_bar 1
+wait 2100
+expect pos_bar 2
+expect win_bar 2
+expect ed_bar 1
+tap PLAY
+wait 200
+expect playing 0
+
+# --- Save, reboot: 128 bars and both notes survive ---
+tap SEQ
+wait 60
+tap SAVE
+wait 500
+expect save_result 0
+reboot
+wait 600
+tap SEQ
+wait 60
+expect bars 128
+expect notes1 2
+
+# --- Shrink to 8 bars erases the bar-128 note; ARP restores ---
+spin K4 -8
+wait 60
+expect bars 8
+expect notes1 1
+tap ARP
+wait 60
+expect bars 128
+expect notes1 2
+tap GLO
+wait 60
+expect logo 1
